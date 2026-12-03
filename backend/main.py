@@ -458,8 +458,8 @@ def reply(question, texts, media):
     if texts:
         return answer(question, texts)
     if media:
-        return f"I found {len(media)} matching file{'s' if len(media) != 1 else ''} (shown below). None of your text documents were relevant."
-    return "Nothing in your files is relevant enough to this question."
+        return f"{len(media)} media result{'s' if len(media) != 1 else ''} above the similarity threshold. No text chunk passed the threshold, so no LLM answer was generated."
+    return "No chunks passed the similarity threshold for this query."
 
 
 # ---------- routes ----------
@@ -654,6 +654,6 @@ async def chat_file(file: UploadFile = File(...)):
     texts = dedupe_text([i for i in items if i["kind"] in TEXTLIKE])[:5]
     media = [pub(r) for r in split_media([r for r in rows if r.get("doc_name") != name])]
     n = len(texts) + len(media)
-    msg = (f"Found {n} item{'s' if n != 1 else ''} similar to {name}." if n
-           else f"Nothing in your files is similar enough to {name}.")
+    msg = (f"{n} result{'s' if n != 1 else ''} similar to {name}." if n
+           else f"No results above the similarity threshold for {name}.")
     return {"answer": msg, "sources": texts, "media": media, "engines": {"vector": eng}}

@@ -49,11 +49,10 @@ const fileKind = d => {
 // minimal rich text: paragraphs, bullet lists, **bold**, and [n] citations rendered as source chips
 function Rich({ text, sources = [], onCite }) {
   const why = (src, n) => {
-    const ord = n === 1 ? 'the best match' : `match number ${n}`
-    let t = `Source ${n} is ${ord} for your question, out of ${sources.length} passages found.`
+    let t = `Source ${n}: rank ${n} of ${sources.length} retrieved chunks.`
     if (src.rank != null)
-      t += `\n\nMeaning search placed it: ${src.vector_rank ? '#' + src.vector_rank : 'not found'}` +
-           `\nWord search placed it: ${src.keyword_rank ? '#' + src.keyword_rank : 'not found'}`
+      t += `\n\nVector rank: ${src.vector_rank ? '#' + src.vector_rank : 'not retrieved'}` +
+           `\nBM25 rank: ${src.keyword_rank ? '#' + src.keyword_rank : 'not retrieved'}`
     return t
   }
   const cite = (nums, key) => nums.map((n, k) => {
@@ -61,7 +60,7 @@ function Rich({ text, sources = [], onCite }) {
     if (!src) return <span key={key + '-' + k}>[{n}]</span>
     return (
       <button key={key + '-' + k} type="button" className="cite" onClick={() => onCite?.(n - 1)}
-        title={`${why(src, n)}\n\nFile: ${src.doc}\nClick to read this passage`}>
+        title={`${why(src, n)}\n\nFile: ${src.doc}\nClick to inspect the chunk`}>
         Source {n}
       </button>
     )
@@ -294,21 +293,20 @@ const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14
 
 function reason(s) {
   if (s.via === 'both') return {
-    tone: 'strong', label: 'Strong match',
-    detail: `Picked because both searches found it: searching by meaning ranked it ${ordinal(s.vector_rank)}, searching for your exact words ranked it ${ordinal(s.keyword_rank)}.`,
+    tone: 'strong', label: 'Vector + BM25',
+    detail: `Retrieved by both retrievers (vector rank #${s.vector_rank}, BM25 rank #${s.keyword_rank}) and fused with weighted Reciprocal Rank Fusion.`,
   }
   if (s.via === 'keyword') return {
-    tone: 'words', label: 'Matches your words',
-    detail: `Picked because it contains your exact words (word search ranked it ${ordinal(s.keyword_rank)}). Search by meaning did not find it.`,
+    tone: 'words', label: 'BM25 only',
+    detail: `Retrieved by BM25 keyword search only (rank #${s.keyword_rank}). Vector search did not return it above the similarity threshold.`,
   }
   if (s.via === 'vector') return {
-    tone: 'meaning', label: 'Similar meaning',
-    detail: `Picked because it is about the same thing as your question (meaning search ranked it ${ordinal(s.vector_rank)}). It does not contain your exact words.`,
+    tone: 'meaning', label: 'Vector only',
+    detail: `Retrieved by vector search only (rank #${s.vector_rank}). No BM25 term match.`,
   }
-  const pct = Math.round(s.score * 100)
   return {
-    tone: 'meaning', label: `${pct}% similar`,
-    detail: `Picked because its meaning is ${pct}% similar to your question. This panel only searches by meaning, not by exact words.`,
+    tone: 'meaning', label: `cos ${s.score.toFixed(2)}`,
+    detail: `Cosine similarity ${s.score.toFixed(3)} between the query embedding and the chunk embedding.`,
   }
 }
 
@@ -317,7 +315,7 @@ const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(
 function MediaGrid({ items }) {
   return (
     <div className="media">
-      <div className="media-title">Matching files</div>
+      <div className="media-title">Media results</div>
       <div className="media-grid">
         {items.map(m => {
           const part = m.start != null && m.strategy && m.strategy !== 'whole'
@@ -329,7 +327,7 @@ function MediaGrid({ items }) {
               {m.kind === 'audio' && <audio src={src} controls preload="none" />}
               <figcaption>
                 <span title={m.doc}>{m.doc}</span>
-                <b>{Math.round(m.score * 100)}%</b>
+                <b>cos {m.score.toFixed(2)}</b>
               </figcaption>
               <div className="mi-sub">Chunking: {SHORT[m.strategy] || (m.kind === 'text' ? 'Fixed' : 'Whole')}{part ? ` · plays ${clock(m.start)}–${clock(m.end)}` : ''}</div>
               {m.caption && <div className="mi-sub clip2" title={m.caption}>{m.caption}</div>}
@@ -364,18 +362,18 @@ function Turn({ t, accent }) {
             <div className="meta">
               {Object.entries(res.engines || {}).map(([k, v]) => (
                 <span key={k} className={'chip ' + (v.includes('fallback') ? 'warn' : 'ok')} title={v}>
-                  {k === 'vector' ? 'Meaning search' : 'Word search'}{v.includes('fallback') ? ' (basic mode)' : ' ✓'}
+                  {k === 'vector' ? 'Vector' : 'BM25'}: {v}
                 </span>
               ))}
             </div>
             {res.sources.length > 0 && <details className="srcs" open={openSrcs} onToggle={e => setOpenSrcs(e.currentTarget.open)}>
-              <summary>{res.sources.length} passages found · Source 1 is the best match · click one to read it</summary>
+              <summary>{res.sources.length} chunks retrieved · ranked by {res.engines?.keyword ? 'RRF score' : 'cosine similarity'} · click to inspect</summary>
               {res.sources.map((s, i) => (
                 <details key={s.id} id={`src-${t.id}-${i}`} className="src" open={openIdx === i}
                   onToggle={e => { if (e.currentTarget.open) setOpenIdx(i); else if (openIdx === i) setOpenIdx(null) }}>
                   <summary>
                     <div className="src-top">
-                      <span className="n" title="Source number (1 = best match)">{s.rank ?? i + 1}</span>
+                      <span className="n" title="Rank">{s.rank ?? i + 1}</span>
                       <span className="doc">{s.doc}</span>
                       <b className={'why ' + reason(s).tone}>{reason(s).label}</b>
                     </div>
@@ -441,39 +439,39 @@ function Panel({ title, subtitle, badge, accent, endpoint, ask }) {
 
 /* ---------- sample questions tab ---------- */
 const SAMPLES = [
-  { group: 'Exact IDs and part numbers', blurb: 'Codes like EMP-10855 carry no meaning, so a search by meaning struggles with them. This is where Hybrid should win.', items: [
+  { group: 'Exact IDs and part numbers', blurb: 'Identifiers like EMP-10855 carry little semantic content, so their embeddings are weak. BM25 matches the exact token, so Hybrid should win.', items: [
     { q: 'Who supplies part BLT-4166-D, and what is its lead time?', a: 'Brightline Parts, 3 days', needs: '2_parts_catalog.pdf',
-      see: 'In Hybrid, the passage with that exact part number is Source 1, marked "Strong match": both searches found it. In Traditional the right passage often sits lower in the list (Source 4 or 5 in our runs). Very similar numbers such as BLT-4166-B exist, and a search by meaning cannot tell them apart. Open the sources to see the part number highlighted.' },
+      see: 'In Hybrid, the passage with that exact part number is Source 1, tagged "Vector + BM25": both retrievers returned it. In Traditional the right passage often sits lower in the list (Source 4 or 5 in our runs). Very similar numbers such as BLT-4166-B exist, and their embeddings are nearly identical. Open the sources to see the part number highlighted.' },
     { q: 'Which department is EMP-10855 in, and where is the office?', a: 'Marta Okoye: Legal, Lisbon', needs: '1_employee_directory.pdf',
-      see: 'Employee IDs are digits, so meaning search sees almost nothing to match. Watch Traditional: it may return other employees or say it cannot find the person. Hybrid finds the exact ID by word search (badge "Matches your words"). In our test of 100 such lookups, meaning search alone found the right passage in the top 5 about 44% of the time, Hybrid about 99%.' },
+      see: 'Employee IDs are mostly digits, so the query embedding carries almost no signal for them. Watch Traditional: it may return other employees or say it cannot find the person. Hybrid retrieves the exact ID through BM25 (tag "BM25 only" or "Vector + BM25"). In our test of 100 such lookups, vector search alone had hit@5 of about 44%, Hybrid about 99%.' },
     { q: 'What was the root cause of incident INC-2026-0101?', a: 'A bad deploy that was rolled back (billing-api, SEV1)', needs: '3_incident_log.pdf',
-      see: 'Same effect with incident IDs. Compare the first source in each panel: Hybrid puts the passage holding INC-2026-0101 first; Traditional ranks by general similarity to "incident" and "root cause", which matches many rows.' },
+      see: 'Same effect with incident IDs. Compare the first source in each panel: Hybrid ranks the chunk containing INC-2026-0101 first; Traditional ranks by cosine similarity to "incident" and "root cause", which many chunks share.' },
   ] },
-  { group: 'Questions about meaning', blurb: 'The wording differs from the document. Meaning search should do well, and Hybrid should match it, not beat it.', items: [
+  { group: 'Semantic (paraphrased) questions', blurb: 'The query wording differs from the document. Vector search should do well; Hybrid should match it, not beat it.', items: [
     { q: 'What should I do if my laptop is stolen?', a: 'Report it within one hour', needs: '4_employee_handbook.pdf',
-      see: 'Both panels should answer correctly. The document says "lost or stolen laptop", so word search adds little here. Hybrid is not always better: for plain-language questions both methods agree, and the badges show "Strong match" when they do.' },
+      see: 'Both panels should answer correctly. The document says "lost or stolen laptop", so BM25 adds little here. Hybrid is not always better: on paraphrased questions both retrievers agree, and the sources are tagged "Vector + BM25".' },
     { q: 'Can I work from abroad for a month?', a: 'Approval from the people team is needed beyond 20 days a year', needs: '4_employee_handbook.pdf',
-      see: 'The handbook never says "abroad" or "month": it says "another country" and "20 days". Look for the badge "Similar meaning" on the sources, which means a passage was picked without sharing your words. Only meaning search can do that.' },
+      see: 'The handbook never says "abroad" or "month": it says "another country" and "20 days". Look for sources tagged "Vector only": retrieved with no shared query terms. Only dense retrieval can do that.' },
   ] },
-  { group: 'Questions neither method handles well', blurb: 'Some questions need counting over a whole file, not five passages.', items: [
+  { group: 'Aggregation questions', blurb: 'Some questions need a count over a whole file, not the top-k chunks.', items: [
     { q: 'How many SEV1 incidents were there in total?', a: 'Needs a count over the whole log', needs: '3_incident_log.pdf',
-      see: 'Expect a partial or wrong number from both panels. Only about 5 passages are retrieved, and counting needs every row. This is not a chunking mistake: it needs a different tool (a database count), which RAG on its own does not give you.' },
+      see: 'Expect a partial or wrong number from both panels. Only the top 5 chunks are retrieved, and counting needs every row. This is not a chunking mistake: it needs a different tool (a database count), which top-k retrieval does not provide.' },
   ] },
-  { group: 'Pictures, sound and video', blurb: 'Media is matched on its meaning and shown as thumbnails and players. Claude is only used for text.', items: [
+  { group: 'Pictures, sound and video', blurb: 'Images, audio and video are retrieved with multimodal embeddings (one vector space with text). The LLM only receives text chunks.', items: [
     { q: 'show me a cat', needs: 'cat pictures (any image strategy)',
-      see: 'A "Matching files" section appears with picture thumbnails and a % match. No text sources appear and Claude is not called. Both panels show the same pictures because media search uses meaning only. Unrelated pictures (a river, a sign) stay out because of the score cutoff.' },
+      see: 'A "Media results" section shows thumbnails with their cosine score. No text chunk passes the threshold, so the LLM is not called. Both panels return the same images because media retrieval is vector-only. Unrelated images (a river, a sign) fall below MIN_SCORE_IMAGE.' },
     { q: 'give me a horse sound', needs: 'an audio file',
-      see: 'You get audio players, not text. Audio is the fuzziest type: a speech clip may appear lower down with a smaller % match. If you see too many or too few results, change MIN_SCORE_AUDIO in backend/.env.' },
+      see: 'You get audio players, not text. Audio embeddings have the highest baseline similarity: a speech clip may also appear with a lower cosine score. If you see too many or too few results, change MIN_SCORE_AUDIO in backend/.env.' },
     { q: 'what does the sign say about deliveries', needs: 'a sign image added with "Text inside image (OCR)"',
-      see: 'A text question finds a picture because Claude read the words in the image when it was added. The card shows "Chunking: OCR" and the text that was read. Add the same picture with "Whole image" instead and this question will no longer find it.' },
+      see: 'A text query retrieves an image because its OCR text (extracted by Claude at ingest) was embedded as text. The card shows "Chunking: OCR" and the text that was read. Add the same picture with "Whole image" instead and this question will no longer find it.' },
     { q: 'quantum physics', needs: 'any files',
-      see: 'An unrelated question. Traditional should report nothing relevant. The score cutoff keeps weak matches out, so Claude is not given random passages to build an answer from. If Claude says "the context does not contain this", that is the correct, honest result.' },
+      see: 'An out-of-domain query. No chunk should pass the similarity threshold, so the LLM is not given low-similarity context to answer from. If Claude says "the context does not contain this", that is the correct, honest result.' },
   ] },
   { group: 'Comparing chunking strategies', blurb: 'Add sample_docs/chunking_demo/handbook_long.txt more than once, each time with a different text strategy.', items: [
     { q: 'Who is allowed to work remotely and how many days?', a: 'Up to three days a week with manager approval', needs: 'handbook_long.txt added with Fixed-size and again with Parent and child',
-      see: 'Compare the passages in each result. Fixed-size returns one 500-word block that mixes remote work, expenses and security. Parent and child finds a small matching piece but gives Claude the whole section around it. Structure-aware gives one chunk per heading (3 for this file). The sidebar shows which strategy each file used.' },
+      see: 'Compare the passages in each result. Fixed-size returns one 500-word chunk mixing remote work, expenses and security. Parent and child retrieves a small child chunk but passes the whole parent section to the LLM. Structure-aware gives one chunk per heading (3 for this file). The sidebar shows which strategy each file used.' },
     { q: 'Attach a cat photo with the paperclip', needs: 'cat pictures', noRun: true,
-      see: 'Chat by file: the app asks Claude what the picture shows, then searches for that. A different cat photo is found, but unrelated videos are not. Matching on the picture itself (the vector) only finds near-identical files.' },
+      see: 'Query by file: Claude produces a label for the image, which is embedded as a text query. A different cat photo is retrieved, unrelated videos are not. Image-to-image vector similarity alone only separates near-duplicates.' },
   ] },
 ]
 
@@ -482,7 +480,7 @@ function Samples({ onRun }) {
   return (
     <div className="samples">
       <h2>Sample questions</h2>
-      <p className="samples-intro">Click a question to run it in both panels. Under each one is what to look for. The files named under “Needs” come from <code>sample_docs/</code> or your own uploads.</p>
+      <p className="samples-intro">Click a question to run it in both panels. Each card lists the expected answer and what to observe in the retrieval results. The files named under “Needs” come from <code>sample_docs/</code> or your own uploads.</p>
       {SAMPLES.map(g => (
         <section key={g.group} className="sgroup">
           <h3>{g.group}</h3>
@@ -501,6 +499,66 @@ function Samples({ onRun }) {
               <div className="ssee"><b>What to observe</b><p>{it.see}</p></div>
             </article>
           ) })}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- glossary tab ---------- */
+const GLOSSARY = [
+  { group: 'Retrieval basics', items: [
+    ['RAG (Retrieval-Augmented Generation)', 'The LLM answers from passages retrieved from your files instead of from its own memory. Retrieval quality decides answer quality.', 'Both panels are RAG; they differ only in how chunks are retrieved.'],
+    ['LLM', 'Large language model that writes the answer from the retrieved text.', 'Claude. It only receives text chunks; images, audio and video are shown as results, not sent to it.'],
+    ['Chunk', 'A piece of a file that is embedded and retrieved on its own. Files are split because one vector cannot represent a long document well.', 'Shown as Source 1, Source 2… in answers. Media files can also be split into time pieces ("parts").'],
+    ['Top-k', 'The number of best-scoring chunks passed to the LLM.', 'k = 5 text chunks per question, up to 6 media results.'],
+    ['Source N', 'A citation: the answer used the chunk ranked N in this panel\'s results.', 'Click a Source chip to open that chunk.'],
+  ] },
+  { group: 'Vector search (dense retrieval)', items: [
+    ['Embedding', 'A list of numbers (a vector) produced by a model so that content with similar meaning gets nearby vectors.', 'Gemini embedding 2, 768 dimensions.'],
+    ['Multimodal embedding', 'One model that embeds text, images, audio and video into the same vector space, so a text query can match an image.', 'Why "show me a cat" can return cat photos.'],
+    ['Vector search', 'Retrieval that embeds the query and returns the chunks whose vectors are closest to it. Good at paraphrases; weak on IDs and rare codes.', 'The only retriever in the Traditional panel; one of two in Hybrid. Engine: Atlas Vector Search.'],
+    ['Cosine similarity (cos)', 'Similarity between two vectors, from -1 to 1. Higher means more similar. Values are only comparable within the same model and modality.', 'Shown as "cos 0.43" on Traditional sources and media results.'],
+    ['Similarity threshold', 'Minimum cosine score for a result to be kept, so unrelated content is not shown or sent to the LLM.', 'MIN_SCORE_TEXT, _IMAGE, _AUDIO, _VIDEO, _FILE, _TEXTMEDIA in backend/.env. Each modality has its own baseline, so each has its own threshold.'],
+  ] },
+  { group: 'Keyword search and fusion', items: [
+    ['BM25', 'Classic keyword ranking: scores chunks by how often the query terms appear, weighted by how rare those terms are. Exact tokens like BLT-4166-D score very high.', 'The keyword retriever in the Hybrid panel. Engine: Atlas Search.'],
+    ['Hybrid search', 'Running vector search and BM25 together and merging their ranked lists, to get both paraphrase matching and exact-term matching.', 'The Hybrid panel.'],
+    ['Reciprocal Rank Fusion (RRF)', 'Merges ranked lists by summing 1 / (60 + rank) for each list a chunk appears in. Uses ranks, not raw scores, so the two retrievers\' different score scales don\'t matter.', 'Hybrid sources are ordered by RRF score.'],
+    ['Weighted RRF', 'RRF where one list counts more. A dominant exact keyword hit is also pinned to rank 1.', 'BM25 counts 3x (HYBRID_KW_WEIGHT=3). Raised hybrid hit@5 from about 75% to 99% in our benchmark.'],
+    ['Vector only / BM25 only / Vector + BM25', 'Which retriever(s) returned a chunk in the Hybrid panel.', 'Tag on each Hybrid source. Hover or open it to see each retriever\'s rank.'],
+    ['Keyword threshold', 'A BM25-only hit must score high enough, or clearly beat the runner-up, to count; matches on filler words are dropped.', 'MIN_KEYWORD_SCORE in backend/.env.'],
+  ] },
+  { group: 'Chunking and ingest', items: [
+    ['Chunking strategy', 'The rule used to split a file into chunks before embedding. Chosen per upload and saved with the file.', 'Sidebar → Chunking strategy. Each file shows which one it used.'],
+    ['Fixed-size / Recursive / Structure-aware / Parent and child', 'Text strategies: cut every N words; split at paragraphs, then lines, then words; cut at headings; retrieve small child chunks but give the LLM the parent section.', 'Text & PDF strategies in the sidebar.'],
+    ['OCR', 'Optical character recognition: reading the text inside an image.', 'Image strategy "Text inside image": Claude extracts the text at ingest and it is embedded as text.'],
+    ['Transcript', 'Speech converted to text with timestamps.', 'Audio strategy "Transcript" (Gemini speech-to-text); each piece plays from its start time.'],
+    ['Fixed / overlapping windows, scene cuts', 'Time-based splitting of audio and video: equal pieces, pieces that share a few seconds, or cuts where the shot changes.', 'Audio and Video strategies. Cutting uses ffmpeg.'],
+  ] },
+  { group: 'Measuring and engines', items: [
+    ['hit@k', 'Share of test questions where the correct chunk is in the top k results.', 'Benchmark: vector hit@5 ≈ 44%, Hybrid ≈ 99% on 100 ID lookups.'],
+    ['Query by file', 'Using an uploaded file as the query instead of text, to find similar items.', 'The paperclip in the composer. Nothing is stored.'],
+    ['Engine labels', 'Which backend actually ran a search. A fallback means the Atlas index was missing or not ready.', 'atlas-vector-search, atlas-search-bm25; fallbacks: python-cosine-fallback, mongo-$text-fallback.'],
+  ] },
+]
+
+function Glossary() {
+  return (
+    <div className="samples">
+      <h2>Glossary</h2>
+      <p className="samples-intro">The terms used in this app, what they mean, and where you see them.</p>
+      {GLOSSARY.map(g => (
+        <section key={g.group} className="sgroup">
+          <h3>{g.group}</h3>
+          <dl className="gloss">
+            {g.items.map(([term, def, here]) => (
+              <div key={term} className="gterm">
+                <dt>{term}</dt>
+                <dd>{def}<span className="ghere"><b>In this app</b> {here}</span></dd>
+              </div>
+            ))}
+          </dl>
         </section>
       ))}
     </div>
@@ -560,6 +618,7 @@ export default function App() {
           <nav className="tabs">
             <button className={tab === 'compare' ? 'on' : ''} onClick={() => setTab('compare')}>Compare</button>
             <button className={tab === 'samples' ? 'on' : ''} onClick={() => setTab('samples')}>Sample questions</button>
+            <button className={tab === 'glossary' ? 'on' : ''} onClick={() => setTab('glossary')}>Glossary</button>
           </nav>
           <div className="health">
             {[['mongo', 'MongoDB'], ['s3', 'S3'], ['gemini', 'Gemini'], ['anthropic', 'Claude']].map(([k, label]) => (
@@ -569,11 +628,12 @@ export default function App() {
         </div>
 
         {tab === 'samples' && <Samples onRun={run} />}
+        {tab === 'glossary' && <Glossary />}
         <div className={'view' + (tab === 'compare' ? '' : ' hidden')}>
         <div className="panels">
-          <Panel title="Traditional RAG" subtitle="Finds passages that mean the same thing" badge="By meaning"
+          <Panel title="Traditional RAG" subtitle="Dense vector retrieval · cosine similarity" badge="Vector"
             accent="#5b7fd6" endpoint="/api/chat/traditional" ask={ask} />
-          <Panel title="Hybrid RAG" subtitle="By meaning and by exact words, combined" badge="Meaning + words"
+          <Panel title="Hybrid RAG" subtitle="Vector + BM25 keyword search · weighted RRF fusion" badge="Vector + BM25"
             accent="#3f9d8f" endpoint="/api/chat/hybrid" ask={ask} />
         </div>
 
