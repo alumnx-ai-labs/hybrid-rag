@@ -81,6 +81,7 @@ function Rich({ text, sources = [], onCite }) {
 
 const Icon = {
   upload: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4m0 0L7 9m5-5l5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" /></svg>,
+  search: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4-4" /></svg>,
   plus: <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
   clip: <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 01-7-7l8.6-8.6a3.3 3.3 0 014.7 4.7l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9" /></svg>,
   play: <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>,
@@ -92,12 +93,15 @@ const Icon = {
 /* ---------- sidebar ---------- */
 const Thumb = ({ d, onDel }) => (
   <div className="tile">
-    <a href={d.url} target="_blank" rel="noreferrer" title={d.name + ' · chunking: ' + shortOf(d)}>
+    <a className="tile-img" href={d.url} target="_blank" rel="noreferrer" title={d.name}>
       {d.kind === 'image'
         ? <img src={d.url} alt={d.name} loading="lazy" />
         : <><video src={d.url + '#t=0.1'} preload="metadata" muted playsInline /><span className="playbadge">{Icon.play}</span></>}
     </a>
-    <span className="tile-tag" title="Chunking used for this file">{shortOf(d)}</span>
+    <div className="tile-cap">
+      <span className="tile-name" title={d.name}>{d.name}</span>
+      <span className="tile-tag" title="Chunking used for this file">{shortOf(d)}</span>
+    </div>
     <button className="tile-del" onClick={() => onDel(d.id)} title="Remove">{Icon.trash}</button>
   </div>
 )
@@ -180,8 +184,8 @@ function Sidebar({ health }) {
         onDragOver={e => { e.preventDefault(); setDrag(true) }}
         onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files) }}>
-        {busy ? <div className="spinner" /> : Icon.plus}
-        <span>{busy ? 'Chunking, embedding & uploading…' : 'Add files'}</span>
+        {busy ? <div className="spinner" /> : Icon.upload}
+        <strong>{busy ? 'Chunking, embedding & uploading…' : 'Upload files'}</strong>
         <small>Text, PDF, images, audio, video</small>
         <input ref={input} type="file" multiple hidden accept={ACCEPT}
           onChange={e => { upload(e.target.files); e.target.value = '' }} />
@@ -189,7 +193,9 @@ function Sidebar({ health }) {
 
       <div className="next" title="Strategies are chosen when a file is added. Existing files keep theirs.">
         <b>Next files use</b>
-        <span>{['text', 'image', 'audio', 'video'].map(k => `${PICK_LABELS[k]}: ${stratLabel(all, k, chosen(k)) || '…'}`).join(' · ')}</span>
+        {['text', 'image', 'audio', 'video'].map(k => (
+          <div key={k} className="next-row"><span>{PICK_LABELS[k]}</span><em>{stratLabel(all, k, chosen(k)) || '…'}</em></div>
+        ))}
       </div>
 
       <details className="fold">
@@ -420,12 +426,84 @@ function Panel({ title, subtitle, badge, accent, endpoint, ask }) {
       </header>
       <div className="body">
         {!turns.length && (
-          <div className="blank"><p>Answers appear here.</p></div>
+          <div className="blank">
+            <div className="blank-ico">{Icon.search}</div>
+            <p>Ask a question, or attach a file to find similar ones.</p>
+            <small>Try “show me a cat” or open the Sample questions tab.</small>
+          </div>
         )}
         {turns.map(t => <Turn key={t.id} t={t} accent={accent} />)}
         <div ref={bottom} />
       </div>
     </section>
+  )
+}
+
+/* ---------- sample questions tab ---------- */
+const SAMPLES = [
+  { group: 'Exact IDs and part numbers', blurb: 'Codes like EMP-10855 carry no meaning, so a search by meaning struggles with them. This is where Hybrid should win.', items: [
+    { q: 'Who supplies part BLT-4166-D, and what is its lead time?', a: 'Brightline Parts, 3 days', needs: '2_parts_catalog.pdf',
+      see: 'In Hybrid, the passage with that exact part number is Source 1, marked "Strong match": both searches found it. In Traditional the right passage often sits lower in the list (Source 4 or 5 in our runs). Very similar numbers such as BLT-4166-B exist, and a search by meaning cannot tell them apart. Open the sources to see the part number highlighted.' },
+    { q: 'Which department is EMP-10855 in, and where is the office?', a: 'Marta Okoye: Legal, Lisbon', needs: '1_employee_directory.pdf',
+      see: 'Employee IDs are digits, so meaning search sees almost nothing to match. Watch Traditional: it may return other employees or say it cannot find the person. Hybrid finds the exact ID by word search (badge "Matches your words"). In our test of 100 such lookups, meaning search alone found the right passage in the top 5 about 44% of the time, Hybrid about 99%.' },
+    { q: 'What was the root cause of incident INC-2026-0101?', a: 'A bad deploy that was rolled back (billing-api, SEV1)', needs: '3_incident_log.pdf',
+      see: 'Same effect with incident IDs. Compare the first source in each panel: Hybrid puts the passage holding INC-2026-0101 first; Traditional ranks by general similarity to "incident" and "root cause", which matches many rows.' },
+  ] },
+  { group: 'Questions about meaning', blurb: 'The wording differs from the document. Meaning search should do well, and Hybrid should match it, not beat it.', items: [
+    { q: 'What should I do if my laptop is stolen?', a: 'Report it within one hour', needs: '4_employee_handbook.pdf',
+      see: 'Both panels should answer correctly. The document says "lost or stolen laptop", so word search adds little here. Hybrid is not always better: for plain-language questions both methods agree, and the badges show "Strong match" when they do.' },
+    { q: 'Can I work from abroad for a month?', a: 'Approval from the people team is needed beyond 20 days a year', needs: '4_employee_handbook.pdf',
+      see: 'The handbook never says "abroad" or "month": it says "another country" and "20 days". Look for the badge "Similar meaning" on the sources, which means a passage was picked without sharing your words. Only meaning search can do that.' },
+  ] },
+  { group: 'Questions neither method handles well', blurb: 'Some questions need counting over a whole file, not five passages.', items: [
+    { q: 'How many SEV1 incidents were there in total?', a: 'Needs a count over the whole log', needs: '3_incident_log.pdf',
+      see: 'Expect a partial or wrong number from both panels. Only about 5 passages are retrieved, and counting needs every row. This is not a chunking mistake: it needs a different tool (a database count), which RAG on its own does not give you.' },
+  ] },
+  { group: 'Pictures, sound and video', blurb: 'Media is matched on its meaning and shown as thumbnails and players. Claude is only used for text.', items: [
+    { q: 'show me a cat', needs: 'cat pictures (any image strategy)',
+      see: 'A "Matching files" section appears with picture thumbnails and a % match. No text sources appear and Claude is not called. Both panels show the same pictures because media search uses meaning only. Unrelated pictures (a river, a sign) stay out because of the score cutoff.' },
+    { q: 'give me a horse sound', needs: 'an audio file',
+      see: 'You get audio players, not text. Audio is the fuzziest type: a speech clip may appear lower down with a smaller % match. If you see too many or too few results, change MIN_SCORE_AUDIO in backend/.env.' },
+    { q: 'what does the sign say about deliveries', needs: 'a sign image added with "Text inside image (OCR)"',
+      see: 'A text question finds a picture because Claude read the words in the image when it was added. The card shows "Chunking: OCR" and the text that was read. Add the same picture with "Whole image" instead and this question will no longer find it.' },
+    { q: 'quantum physics', needs: 'any files',
+      see: 'An unrelated question. Traditional should report nothing relevant. The score cutoff keeps weak matches out, so Claude is not given random passages to build an answer from. If Claude says "the context does not contain this", that is the correct, honest result.' },
+  ] },
+  { group: 'Comparing chunking strategies', blurb: 'Add sample_docs/chunking_demo/handbook_long.txt more than once, each time with a different text strategy.', items: [
+    { q: 'Who is allowed to work remotely and how many days?', a: 'Up to three days a week with manager approval', needs: 'handbook_long.txt added with Fixed-size and again with Parent and child',
+      see: 'Compare the passages in each result. Fixed-size returns one 500-word block that mixes remote work, expenses and security. Parent and child finds a small matching piece but gives Claude the whole section around it. Structure-aware gives one chunk per heading (3 for this file). The sidebar shows which strategy each file used.' },
+    { q: 'Attach a cat photo with the paperclip', needs: 'cat pictures', noRun: true,
+      see: 'Chat by file: the app asks Claude what the picture shows, then searches for that. A different cat photo is found, but unrelated videos are not. Matching on the picture itself (the vector) only finds near-identical files.' },
+  ] },
+]
+
+function Samples({ onRun }) {
+  let n = 0
+  return (
+    <div className="samples">
+      <h2>Sample questions</h2>
+      <p className="samples-intro">Click a question to run it in both panels. Under each one is what to look for. The files named under “Needs” come from <code>sample_docs/</code> or your own uploads.</p>
+      {SAMPLES.map(g => (
+        <section key={g.group} className="sgroup">
+          <h3>{g.group}</h3>
+          <p className="sblurb">{g.blurb}</p>
+          {g.items.map(it => { n += 1; return (
+            <article key={it.q} className="scard">
+              <header>
+                <span className="snum">{n}</span>
+                <span className="sq">{it.q}</span>
+                {!it.noRun && <button className="srun" onClick={() => onRun(it.q)}>Ask this</button>}
+              </header>
+              <div className="smeta">
+                {it.a && <span><b>Expected answer</b> {it.a}</span>}
+                <span><b>Needs</b> {it.needs}</span>
+              </div>
+              <div className="ssee"><b>What to observe</b><p>{it.see}</p></div>
+            </article>
+          ) })}
+        </section>
+      ))}
+    </div>
   )
 }
 
@@ -437,6 +515,7 @@ export default function App() {
   const [att, setAtt] = useState(null)   // attached file used as the "question"
   const [attErr, setAttErr] = useState('')
   const pick = useRef()
+  const [tab, setTab] = useState('compare')
   useEffect(() => { api('/api/health').then(setHealth).catch(() => {}) }, [])
 
   const attach = async f => {
@@ -466,25 +545,32 @@ export default function App() {
   }
 
   const started = ask.n > 0
+  const run = question => { setTab('compare'); setAsk(a => ({ question, n: a.n + 1 })) }
   return (
     <div className="app">
       <Sidebar health={health} />
-      <main className={started ? 'main active' : 'main'}>
-        <div className="health">
-          {[['mongo', 'MongoDB'], ['s3', 'S3'], ['gemini', 'Gemini'], ['anthropic', 'Claude']].map(([k, label]) => (
-            <span key={k} className={'pill ' + (health[k] ? 'on' : 'off')}><i />{label}</span>
-          ))}
+      <main className="main">
+        <div className="topbar">
+          <div className="brand">
+            <div>
+              <h1>RAG Compare</h1>
+              <p>Same question, two retrieval strategies, side by side.</p>
+            </div>
+          </div>
+          <nav className="tabs">
+            <button className={tab === 'compare' ? 'on' : ''} onClick={() => setTab('compare')}>Compare</button>
+            <button className={tab === 'samples' ? 'on' : ''} onClick={() => setTab('samples')}>Sample questions</button>
+          </nav>
+          <div className="health">
+            {[['mongo', 'MongoDB'], ['s3', 'S3'], ['gemini', 'Gemini'], ['anthropic', 'Claude']].map(([k, label]) => (
+              <span key={k} className={'pill ' + (health[k] ? 'on' : 'off')}><i />{label}</span>
+            ))}
+          </div>
         </div>
 
-        {!started && (
-          <div className="hero">
-            <span className="star">✺</span>
-            <h1>What are you looking for?</h1>
-            <p>Ask about your files, or attach one to find similar ones. Two retrieval methods answer side by side.</p>
-          </div>
-        )}
-
-        <div className={'panels' + (started ? '' : ' hidden')}>
+        {tab === 'samples' && <Samples onRun={run} />}
+        <div className={'view' + (tab === 'compare' ? '' : ' hidden')}>
+        <div className="panels">
           <Panel title="Traditional RAG" subtitle="Finds passages that mean the same thing" badge="By meaning"
             accent="#5b7fd6" endpoint="/api/chat/traditional" ask={ask} />
           <Panel title="Hybrid RAG" subtitle="By meaning and by exact words, combined" badge="Meaning + words"
@@ -505,15 +591,14 @@ export default function App() {
             </div>
           )}
           <div className="composer-row">
-            <input value={q} onChange={e => setQ(e.target.value)} autoFocus disabled={!!att}
-              placeholder={att ? 'Press send to find files similar to the attachment…' : 'Ask a question, e.g. “show me a cat”'} />
-          </div>
-          <div className="composer-bar">
-            <button type="button" className="clip" onClick={() => pick.current.click()} title="Attach an image, audio, video, text or PDF to find similar files">{Icon.plus}</button>
+            <button type="button" className="clip" onClick={() => pick.current.click()} title="Attach an image, audio, video, text or PDF to find similar files">{Icon.clip}</button>
             <input ref={pick} type="file" hidden accept={ACCEPT} onChange={e => { attach(e.target.files[0]); e.target.value = '' }} />
+            <input value={q} onChange={e => setQ(e.target.value)} autoFocus disabled={!!att}
+              placeholder={att ? 'Press send to find files similar to the attachment…' : 'Ask a question, e.g. “show me a cat”, or attach a file…'} />
             <button className="send" disabled={!att && !q.trim()} title="Send (Enter)">{Icon.send}</button>
           </div>
         </form>
+        </div>
       </main>
     </div>
   )
