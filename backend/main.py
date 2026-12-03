@@ -291,8 +291,22 @@ class Tools:
         c = genai.Client(api_key=cfg("GEMINI_API_KEY"))
         prompt = ("Transcribe the speech. One line per sentence, exactly in this format: [MM:SS] text. "
                   "If there is no speech, output exactly NO_SPEECH.")
-        r = c.models.generate_content(model=cfg("GEMINI_TRANSCRIBE_MODEL", "gemini-3.5-flash"),
-                                      contents=[types.Part.from_bytes(data=data, mime_type=mime.split(";")[0]), prompt])
+        r, last = None, ""
+        # busy/unavailable models (429/500/503) are common: retry, then fall back to the lite model
+        for model in (cfg("GEMINI_TRANSCRIBE_MODEL", "gemini-3.5-flash"), "gemini-3.5-flash-lite"):
+            for attempt in range(3):
+                try:
+                    r = c.models.generate_content(model=model, contents=[types.Part.from_bytes(data=data, mime_type=mime.split(";")[0]), prompt])
+                    break
+                except Exception as e:
+                    last = str(e)[:160]
+                    if not any(code in last for code in ("429", "500", "503", "UNAVAILABLE")):
+                        raise HTTPException(502, f"Transcription failed: {last}")
+                    time.sleep(2 * (attempt + 1))
+            if r is not None:
+                break
+        if r is None:
+            raise HTTPException(503, f"The transcription model is busy right now. Try again in a minute, or pick another audio strategy. ({last[:80]})")
         out = []
         for ln in (r.text or "").splitlines():
             m = re.match(r"^\s*\[?(\d{1,2}):(\d{2})\]?\s*(.+)$", ln)
@@ -399,14 +413,14 @@ def fuse(v, kw, k, kw_weight=3.0):
 # ~0.8, unrelated text <=0.5; a matching image ~0.43 vs unrelated <=0.32; matching audio ~0.72 vs unrelated <=0.58.
 # Cross-type scores (text->image) are lower than same-type ones, and audio sits higher than images, so each type has
 # its own cutoff. Attaching a file and finding the same type (image->image) uses MIN_SCORE_FILE. Tune in .env.
-CUTOFF_DEFAULT = {"text": 0.60, "image": 0.35, "audio": 0.66, "video": 0.40}
+CUTOFF_DEFAULT = {"text": 0.60, "image": 0.40, "audio": 0.66, "video": 0.40}
 
 
 def cutoff(qkind, r):
     rkind = r.get("emb") or r.get("kind") or "text"   # what the VECTOR is made of (a described image is text-embedded)
     rkind = "image" if rkind == "page" else rkind
     if r.get("emb") == "text" and (r.get("kind") or "text") not in TEXTLIKE:  # image/audio/video found through its description or transcript
-        return float(cfg("MIN_SCORE_TEXTMEDIA", "0.60"))
+        return float(cfg("MIN_SCORE_TEXTMEDIA", "0.65"))
     if qkind == rkind and rkind != "text":
         return float(cfg("MIN_SCORE_FILE", "0.80"))
     return float(cfg("MIN_SCORE_" + rkind.upper(), str(CUTOFF_DEFAULT.get(rkind, 0.6))))

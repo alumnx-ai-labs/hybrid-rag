@@ -271,8 +271,9 @@ const words = q => (q.toLowerCase().match(/[a-z0-9][a-z0-9-]{2,}/g) || [])
 // the line of the passage that best matches the question (so you can see WHY it was picked)
 function bestLine(text, question) {
   const ws = words(question)
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l && !/^[|\s:-]+$/.test(l))
+  let lines = text.split('\n').map(l => l.trim()).filter(l => l && !/^[|\s:-]+$/.test(l))
   if (!lines.length) return ''
+  if (lines[0].startsWith('|') && lines.length > 1) lines = lines.slice(1) // table chunk: skip the repeated header row
   let best = lines[0], score = -1
   lines.forEach(l => {
     const low = l.toLowerCase()
@@ -305,7 +306,7 @@ function reason(s) {
     detail: `Retrieved by vector search only (rank #${s.vector_rank}). No BM25 term match.`,
   }
   return {
-    tone: 'meaning', label: `cos ${s.score.toFixed(2)}`,
+    tone: 'meaning', label: `cos ${s.score.toFixed(3)}`,
     detail: `Cosine similarity ${s.score.toFixed(3)} between the query embedding and the chunk embedding.`,
   }
 }
@@ -327,7 +328,7 @@ function MediaGrid({ items }) {
               {m.kind === 'audio' && <audio src={src} controls preload="none" />}
               <figcaption>
                 <span title={m.doc}>{m.doc}</span>
-                <b>cos {m.score.toFixed(2)}</b>
+                <b>cos {m.score.toFixed(3)}</b>
               </figcaption>
               <div className="mi-sub">Chunking: {SHORT[m.strategy] || (m.kind === 'text' ? 'Fixed' : 'Whole')}{part ? ` · plays ${clock(m.start)}–${clock(m.end)}` : ''}</div>
               {m.caption && <div className="mi-sub clip2" title={m.caption}>{m.caption}</div>}
@@ -375,6 +376,7 @@ function Turn({ t, accent }) {
                     <div className="src-top">
                       <span className="n" title="Rank">{s.rank ?? i + 1}</span>
                       <span className="doc">{s.doc}</span>
+                      <span className="src-strat" title="Chunking strategy of this file">{SHORT[s.strategy] || 'Fixed'}</span>
                       <b className={'why ' + reason(s).tone}>{reason(s).label}</b>
                     </div>
                     <div className="peek"><Marked text={bestLine(s.text, t.question)} question={t.question} /></div>
@@ -438,40 +440,70 @@ function Panel({ title, subtitle, badge, accent, endpoint, ask }) {
 }
 
 /* ---------- sample questions tab ---------- */
+// Every card was run against a knowledge base built only from learner_pack/ (results noted in "What to observe").
+const TAGS = { win: 'Hybrid wins', rank: 'Hybrid ranks higher', tie: 'Both answer', fail: 'Both struggle', ok: 'Works, with a caveat', oos: 'Out of scope', chunk: 'Chunking', media: 'Media', file: 'Query by file' }
 const SAMPLES = [
-  { group: 'Exact IDs and part numbers', blurb: 'Identifiers like EMP-10855 carry little semantic content, so their embeddings are weak. BM25 matches the exact token, so Hybrid should win.', items: [
-    { q: 'Who supplies part BLT-4166-D, and what is its lead time?', a: 'Brightline Parts, 3 days', needs: '2_parts_catalog.pdf',
-      see: 'In Hybrid, the passage with that exact part number is Source 1, tagged "Vector + BM25": both retrievers returned it. In Traditional the right passage often sits lower in the list (Source 4 or 5 in our runs). Very similar numbers such as BLT-4166-B exist, and their embeddings are nearly identical. Open the sources to see the part number highlighted.' },
-    { q: 'Which department is EMP-10855 in, and where is the office?', a: 'Marta Okoye: Legal, Lisbon', needs: '1_employee_directory.pdf',
-      see: 'Employee IDs are mostly digits, so the query embedding carries almost no signal for them. Watch Traditional: it may return other employees or say it cannot find the person. Hybrid retrieves the exact ID through BM25 (tag "BM25 only" or "Vector + BM25"). In our test of 100 such lookups, vector search alone had hit@5 of about 44%, Hybrid about 99%.' },
-    { q: 'What was the root cause of incident INC-2026-0101?', a: 'A bad deploy that was rolled back (billing-api, SEV1)', needs: '3_incident_log.pdf',
-      see: 'Same effect with incident IDs. Compare the first source in each panel: Hybrid ranks the chunk containing INC-2026-0101 first; Traditional ranks by cosine similarity to "incident" and "root cause", which many chunks share.' },
+  { group: 'Exact identifiers: Hybrid wins', blurb: 'Part numbers, incident IDs and error codes carry little semantic content, so their embeddings are weak. BM25 matches the exact token. In our run Traditional failed all three; Hybrid answered all three.', items: [
+    { tag: 'win', q: 'What is the unit price of part BLT-4061-D?', a: 'USD 2.57 (Bolt size L, Orsini Works)', needs: '1_documents/2_parts_catalog.pdf',
+      see: 'Traditional answers that the context does not include BLT-4061-D: the chunk with that row was not in its top 5. In Hybrid the same chunk is vector rank 17 but BM25 rank 1, so RRF puts it first. Hover the Source chip to see both ranks.' },
+    { tag: 'win', q: 'What was the root cause of incident INC-2026-0101?', a: 'A bad deploy that was rolled back (billing-api, SEV1)', needs: '1_documents/3_incident_log.pdf',
+      see: 'Traditional retrieves other incident ranges (it lists INC-2026-0001 to 0007, 0015 to 0021 …) because every log chunk looks alike to the embedding. Hybrid: the right chunk is vector rank 6, BM25 rank 1.' },
+    { tag: 'win', q: 'Which incident had error ERR-6771, and how was it resolved?', a: 'INC-2026-0140, resolved by tuning the retry policy', needs: '1_documents/3_incident_log.pdf',
+      see: 'A reverse lookup by error code. Traditional reports that no incident has ERR-6771. Hybrid finds it through BM25 and the LLM answers with the incident, service and fix.' },
   ] },
-  { group: 'Semantic (paraphrased) questions', blurb: 'The query wording differs from the document. Vector search should do well; Hybrid should match it, not beat it.', items: [
-    { q: 'What should I do if my laptop is stolen?', a: 'Report it within one hour', needs: '4_employee_handbook.pdf',
-      see: 'Both panels should answer correctly. The document says "lost or stolen laptop", so BM25 adds little here. Hybrid is not always better: on paraphrased questions both retrievers agree, and the sources are tagged "Vector + BM25".' },
-    { q: 'Can I work from abroad for a month?', a: 'Approval from the people team is needed beyond 20 days a year', needs: '4_employee_handbook.pdf',
-      see: 'The handbook never says "abroad" or "month": it says "another country" and "20 days". Look for sources tagged "Vector only": retrieved with no shared query terms. Only dense retrieval can do that.' },
+  { group: 'Same answer, different ranking', blurb: 'Both panels answer correctly, but the evidence sits at different ranks. With a smaller top-k, the lower rank would be lost.', items: [
+    { tag: 'rank', q: 'Who supplies part BLT-4166-D, and what is its lead time?', a: 'Brightline Parts, 3 days', needs: '1_documents/2_parts_catalog.pdf',
+      see: 'Traditional cites Source 4; Hybrid cites Source 1 (tag "Vector + BM25"). Open the sources: the near-identical part BLT-4166-B (Orsini Works) also appears, which is exactly what confuses embeddings.' },
   ] },
-  { group: 'Aggregation questions', blurb: 'Some questions need a count over a whole file, not the top-k chunks.', items: [
-    { q: 'How many SEV1 incidents were there in total?', a: 'Needs a count over the whole log', needs: '3_incident_log.pdf',
-      see: 'Expect a partial or wrong number from both panels. Only the top 5 chunks are retrieved, and counting needs every row. This is not a chunking mistake: it needs a different tool (a database count), which top-k retrieval does not provide.' },
+  { group: 'Both answer', blurb: 'Plain-language and name questions. Dense retrieval handles paraphrases, so Hybrid matches Traditional here; it is not always better.', items: [
+    { tag: 'tie', q: 'Which department is EMP-10855 in, and where is the office?', a: 'Marta Okoye: Legal, Lisbon', needs: '1_documents/1_employee_directory.pdf',
+      see: 'Both answer correctly in our run. This is luck for vector search: across 100 ID lookups in our benchmark, vector search had the right chunk in its top 5 only about 44% of the time, Hybrid about 99%. Try other IDs from the PDF.' },
+    { tag: 'tie', q: 'What is the extension of Sarah Hartman?', a: '5198 (EMP-10288)', needs: '1_documents/1_employee_directory.pdf',
+      see: 'Names have meaning to embeddings, so both panels find it. Both also mention the near-duplicate "Sarah Hartmann" (one letter different, a different person): the LLM separates them only because the right chunk was retrieved.' },
+    { tag: 'tie', q: 'What should I do if my laptop is stolen?', a: 'Report it to security within one hour', needs: '1_documents/4_employee_handbook.pdf or 2_chunking_demo/handbook_long.txt',
+      see: 'Both answer. The documents say "lost or stolen laptop"; the shared words help BM25 a little, but vector search alone already ranks the right chunk first.' },
+    { tag: 'tie', q: 'Can I work from abroad for a month?', a: 'More than 20 days a year in another country needs approval (Helix Dynamics)', needs: '1_documents/4_employee_handbook.pdf',
+      see: 'The handbook never says "abroad" or "month"; it says "another country" and "20 days". The right chunk is still vector rank 1. Both answers say the context only partly answers it: a correct, grounded answer, not a failure.' },
+    { tag: 'tie', q: 'How much time off do new parents get?', a: '16 weeks at full pay for each parent', needs: '1_documents/4_employee_handbook.pdf',
+      see: 'The handbook says "parental leave", not "new parents" or "time off". A pure paraphrase: both panels retrieve it at rank 1.' },
+    { tag: 'tie', q: 'Is there money for me to attend a conference?', a: 'Yes: a yearly learning budget of 1200 dollars', needs: '1_documents/4_employee_handbook.pdf',
+      see: '"Money" and "attend" are not in the text ("learning budget", "courses, books and conferences"). Both answer. Compare the source lists: Traditional ranks the Orbit Labs handbook first, Hybrid ranks the Helix handbook (the one with the answer) first.' },
   ] },
-  { group: 'Pictures, sound and video', blurb: 'Images, audio and video are retrieved with multimodal embeddings (one vector space with text). The LLM only receives text chunks.', items: [
-    { q: 'show me a cat', needs: 'cat pictures (any image strategy)',
-      see: 'A "Media results" section shows thumbnails with their cosine score. No text chunk passes the threshold, so the LLM is not called. Both panels return the same images because media retrieval is vector-only. Unrelated images (a river, a sign) fall below MIN_SCORE_IMAGE.' },
-    { q: 'give me a horse sound', needs: 'an audio file',
-      see: 'You get audio players, not text. Audio embeddings have the highest baseline similarity: a speech clip may also appear with a lower cosine score. If you see too many or too few results, change MIN_SCORE_AUDIO in backend/.env.' },
-    { q: 'what does the sign say about deliveries', needs: 'a sign image added with "Text inside image (OCR)"',
-      see: 'A text query retrieves an image because its OCR text (extracted by Claude at ingest) was embedded as text. The card shows "Chunking: OCR" and the text that was read. Add the same picture with "Whole image" instead and this question will no longer find it.' },
-    { q: 'quantum physics', needs: 'any files',
-      see: 'An out-of-domain query. No chunk should pass the similarity threshold, so the LLM is not given low-similarity context to answer from. If Claude says "the context does not contain this", that is the correct, honest result.' },
+  { group: 'Counting over a whole file', blurb: 'Retrieval returns the top 5 chunks. A question that needs every row cannot be answered reliably from 5 chunks.', items: [
+    { tag: 'fail', q: 'How many SEV1 incidents were there in total?', a: 'Needs a count over the whole log', needs: '1_documents/3_incident_log.pdf',
+      see: 'In our run Traditional said 9 and Hybrid said 15: each counted only the rows in its own 5 chunks, and both said the total is probably incomplete. The fix is not better chunking but a different tool (a database count).' },
+    { tag: 'fail', q: 'Which supplier has the most parts?', a: 'Needs a count over the whole catalog', needs: '1_documents/2_parts_catalog.pdf',
+      see: 'The two panels named different suppliers (Altona Metals vs Brightline Parts) because they retrieved different pages. Neither answer can be trusted. Good example of a confident-sounding answer built on partial context.' },
+    { tag: 'ok', q: 'Who was the top scorer of the Continental Cup?', a: 'Tomas Kasprzak (Ostrava Isles), 5 goals', needs: '1_documents/continental_cup_stats.pdf',
+      see: 'Looks like counting but works: the player table is small (6 chunks) and the top chunks include the scorer rows, so both panels answer correctly. Whether "counting" works depends on whether all relevant rows fit in the top-k.' },
   ] },
-  { group: 'Comparing chunking strategies', blurb: 'Add sample_docs/chunking_demo/handbook_long.txt more than once, each time with a different text strategy.', items: [
-    { q: 'Who is allowed to work remotely and how many days?', a: 'Up to three days a week with manager approval', needs: 'handbook_long.txt added with Fixed-size and again with Parent and child',
-      see: 'Compare the passages in each result. Fixed-size returns one 500-word chunk mixing remote work, expenses and security. Parent and child retrieves a small child chunk but passes the whole parent section to the LLM. Structure-aware gives one chunk per heading (3 for this file). The sidebar shows which strategy each file used.' },
-    { q: 'Attach a cat photo with the paperclip', needs: 'cat pictures', noRun: true,
-      see: 'Query by file: Claude produces a label for the image, which is embedded as a text query. A different cat photo is retrieved, unrelated videos are not. Image-to-image vector similarity alone only separates near-duplicates.' },
+  { group: 'Out of scope', blurb: 'RAG answers from your files only. The similarity threshold and the prompt stop the LLM from answering from its own memory.', items: [
+    { tag: 'oos', q: 'What is the capital of France?', a: 'Not in the files', needs: 'any files',
+      see: '"No chunks passed the similarity threshold", and the LLM is never called, even though it knows the answer. That is the intended behaviour of a grounded system.' },
+    { tag: 'oos', q: 'quantum physics', a: 'Not in the files', needs: 'any files',
+      see: 'One weak chunk (cos ≈ 0.61, a handbook) passes the threshold, so the LLM is called, and it says the context has nothing on quantum physics. The threshold is the first filter; the "answer only from context" instruction is the second.' },
+  ] },
+  { group: 'Comparing chunking strategies', blurb: 'Add 2_chunking_demo/handbook_long.txt three times: Fixed-size, Structure-aware, and Parent and child. Then compare which copy ranks highest.', items: [
+    { tag: 'chunk', q: 'Who is allowed to work remotely and how many days?', a: 'Up to three days a week with manager approval', needs: 'handbook_long.txt × 3 strategies',
+      see: 'In Traditional, look at the cos score per copy: Parent and child ≈ 0.79, Structure-aware ≈ 0.76, Fixed-size ≈ 0.75 (last). The fixed-size chunk mixes remote work, expenses and security, which dilutes its vector. Traditional also pulls in the second handbook and compares both companies.' },
+    { tag: 'chunk', q: 'When do expense claims need a receipt?', a: 'For any amount above twenty-five dollars (Orbit Labs)', needs: 'handbook_long.txt × 3 strategies',
+      see: 'Same pattern: Parent and child ≈ 0.80, Structure-aware ≈ 0.76, Fixed-size ≈ 0.72. Focused chunks match a focused question better. Note that Traditional reports two different rules (the two handbooks disagree) while Hybrid answers from Orbit Labs only.' },
+  ] },
+  { group: 'Pictures, sound and video', blurb: 'Media is retrieved with multimodal embeddings and shown as results. The LLM only receives text chunks. Each file must be added with the strategy named under "Needs".', items: [
+    { tag: 'media', q: 'a sunset over the sea', a: 'sunset.png', needs: '3_media/sunset.png with Image + caption ("Orange sunset over the sea")',
+      see: 'Returned at cos ≈ 0.49 with no text chunks, so no LLM answer is generated. The picture and its caption are embedded together into one vector.' },
+    { tag: 'media', q: 'a bar chart of monthly sales', a: 'sales_chart.png', needs: '3_media/sales_chart.png with Describe, then embed',
+      see: 'Returned at cos ≈ 0.54. At upload Claude wrote a short description, embedded together with the image; the card shows that description.' },
+    { tag: 'media', q: 'What are the delivery hours at loading dock B?', a: 'dock_sign.png (7am – 3pm)', needs: '3_media/dock_sign.png with Text inside image (OCR)',
+      see: 'A text question retrieves a picture at cos ≈ 0.84: the words in the sign were extracted at upload and embedded as text. Add the same picture with "Whole image" and it is no longer found by this question.' },
+    { tag: 'media', q: 'What should I do if there is a fire?', a: 'The answer is in safety_announcement.wav', needs: '3_media/safety_announcement.wav with Transcript',
+      see: 'The audio is found (cos ≈ 0.76) and its transcript is shown, but the written answer says the documents have nothing about fire. That is correct: the LLM only reads text chunks, not media transcripts. Play the clip to hear the answer.' },
+    { tag: 'media', q: 'someone talking about the beach and seagulls', a: 'beach_welcome.wav', needs: '3_media/beach_welcome.wav with Whole file',
+      see: 'Found at cos ≈ 0.70 with no transcript at all: the audio itself was embedded. Audio has the highest baseline similarity, so its threshold (MIN_SCORE_AUDIO) is the strictest.' },
+    { tag: 'media', q: 'a video with a green screen', a: 'three_scenes.mp4, 0:08 – 0:12', needs: '3_media/three_scenes.mp4 with Scene cuts',
+      see: 'Scene cuts split the video into 3 parts (red, blue, green). Only the green part matches, and the player starts at 0:08 and stops at 0:12. With "Whole video" you would get the full clip instead.' },
+    { tag: 'file', q: 'Attach 3_media/sunset_query.png with the paperclip', a: 'sunset.png', needs: 'sunset.png uploaded; do not upload sunset_query.png', noRun: true,
+      see: 'A different sunset picture finds sunset.png at cos ≈ 0.91. Image-to-image similarity is only reliable for very similar pictures; for other attachments the app labels the picture first and searches with that label.' },
   ] },
 ]
 
@@ -480,7 +512,7 @@ function Samples({ onRun }) {
   return (
     <div className="samples">
       <h2>Sample questions</h2>
-      <p className="samples-intro">Click a question to run it in both panels. Each card lists the expected answer and what to observe in the retrieval results. The files named under “Needs” come from <code>sample_docs/</code> or your own uploads.</p>
+      <p className="samples-intro">Each question was run against a knowledge base built only from the learner pack. Click <b>Ask this</b> to run it in both panels, then compare with the notes. Files under “Needs” are in <code>learner_pack/</code>; the strategy named there must be selected when the file is added.</p>
       {SAMPLES.map(g => (
         <section key={g.group} className="sgroup">
           <h3>{g.group}</h3>
@@ -490,10 +522,11 @@ function Samples({ onRun }) {
               <header>
                 <span className="snum">{n}</span>
                 <span className="sq">{it.q}</span>
+                <span className={'stag ' + it.tag}>{TAGS[it.tag]}</span>
                 {!it.noRun && <button className="srun" onClick={() => onRun(it.q)}>Ask this</button>}
               </header>
               <div className="smeta">
-                {it.a && <span><b>Expected answer</b> {it.a}</span>}
+                {it.a && <span><b>Expected</b> {it.a}</span>}
                 <span><b>Needs</b> {it.needs}</span>
               </div>
               <div className="ssee"><b>What to observe</b><p>{it.see}</p></div>

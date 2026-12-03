@@ -250,3 +250,9 @@ button { cursor: pointer }
 .ghere { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted) }
 .ghere b { color: var(--accent); font-weight: 600; margin-right: 4px }
 @media (max-width: 1100px) { .gterm { grid-template-columns: 1fr; gap: 4px } }
+
+.stag { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; flex-shrink: 0 }
+.stag.win { background: #dcfce7; color: #166534 } .stag.rank { background: #e0f2fe; color: #075985 } .stag.tie { background: #f1f5f9; color: #334155 }
+.stag.fail { background: #fee2e2; color: #991b1b } .stag.ok { background: #fef3c7; color: #92400e } .stag.oos { background: #e2e8f0; color: #1e293b }
+.stag.chunk { background: #eef2ff; color: #3730a3 } .stag.media { background: #f3e8ff; color: #6b21a8 } .stag.file { background: #fce7f3; color: #9d174d }
+.src-strat { font-size: 10.5px; color: var(--muted); background: var(--chip); padding: 1px 7px; border-radius: 999px; white-space: nowrap }

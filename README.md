@@ -133,6 +133,10 @@ The dev server proxies `/api` to the backend on port 8001, so keep both running.
 3. **Chat by file:** click the paperclip, attach an image, audio, video, text or PDF, and press send. You get similar files back. Nothing is stored.
 4. Compare the answers and expand the sources in each panel.
 
+### Learner pack
+
+`learner_pack/` holds everything the **Sample questions** tab needs: 5 fictional PDFs, a chunking demo file, and generated images, audio and video. `learner_pack/QUESTIONS.md` says which strategy to pick for each file and lists all 24 questions with the expected result and what to observe. Zip the folder to hand it out.
+
 ### Chunking strategies
 
 In the sidebar, open **Chunking strategy** and pick how each type of file is processed before you add it. The choice is saved with the file, so you can add the same file twice with different strategies and compare.
