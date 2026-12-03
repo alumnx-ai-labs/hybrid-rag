@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pymongo
+python-dotenv
+google-genai
+anthropic
+pdfplumber
+numpy
+boto3
+mutagen
+imageio-ffmpeg

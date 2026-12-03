@@ -1,0 +1,9 @@
+Northwind Outdoor Gear is a fictional retailer used for testing document search. The company sells hiking, camping and hydration equipment through its online store and 42 physical shops.
+
+Return policy: customers may return unused items within 45 days of delivery for a full refund. Footwear that has been worn outdoors is eligible for exchange only. Sleeping bags and tents must be returned with all original stuff sacks.
+
+Sustainability: since 2023 the company has reduced packaging waste by 38 percent and now offsets shipping emissions for every order. The Stormshell Rain Jacket is made from 80 percent recycled fabric.
+
+Customer support is available Monday to Friday, 8am to 8pm Eastern, by chat or by phone. Warranty claims require the original receipt and the SKU printed on the product tag.
+
+Headquarters: Portland, Oregon. Founded in 2011 by two former mountain guides. Annual revenue in 2025 was 3.38 million USD.
