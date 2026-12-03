@@ -636,6 +636,20 @@ async def chat_file(file: UploadFile = File(...)):
     else:
         qvec = embed_media(data, mime.split(";")[0], "RETRIEVAL_QUERY")
     rows, eng = search_all(d, qvec, kind)
+    if kind != "text":
+        # Cross-type vector scores are all high and close together (an image scores 0.6+ against EVERY video), so they are noise.
+        # Keep only same-type near matches by vector...
+        rows = [r for r in rows if (r.get("emb") or r.get("kind")) == kind]
+        if kind == "image":
+            # ...and find the meaning of the picture: Claude names it, and that label is searched like a typed question.
+            label = TOOLS.claude("Name the main subject of this image with a short generic phrase, like 'Cat' or 'Red car' or 'Sunset over the sea'. Output only the phrase.",
+                                 "What is this?", image=(data, mime.split(";")[0]))
+            more, _ = search_all(d, embed([label], "RETRIEVAL_QUERY")[0], "text")
+            best = {r["_id"]: r for r in rows}
+            for r in more:
+                if r["_id"] not in best or r["score"] > best[r["_id"]]["score"]:
+                    best[r["_id"]] = r
+            rows = sorted(best.values(), key=lambda r: -r["score"])
     items = [pub(r) for r in rows if r.get("doc_name") != name][:8]
     texts = dedupe_text([i for i in items if i["kind"] in TEXTLIKE])[:5]
     media = [pub(r) for r in split_media([r for r in rows if r.get("doc_name") != name])]

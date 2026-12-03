@@ -92,15 +92,19 @@ const Icon = {
 /* ---------- sidebar ---------- */
 const Thumb = ({ d, onDel }) => (
   <div className="tile">
-    <a href={d.url} target="_blank" rel="noreferrer" title={d.name + (d.strategy ? ' · ' + d.strategy : '')}>
+    <a href={d.url} target="_blank" rel="noreferrer" title={d.name + ' · chunking: ' + shortOf(d)}>
       {d.kind === 'image'
         ? <img src={d.url} alt={d.name} loading="lazy" />
         : <><video src={d.url + '#t=0.1'} preload="metadata" muted playsInline /><span className="playbadge">{Icon.play}</span></>}
     </a>
+    <span className="tile-tag" title="Chunking used for this file">{shortOf(d)}</span>
     <button className="tile-del" onClick={() => onDel(d.id)} title="Remove">{Icon.trash}</button>
   </div>
 )
 
+const SHORT = { whole: 'Whole', caption: 'Caption', describe: 'Describe', ocr: 'OCR', fixed: 'Fixed', recursive: 'Recursive',
+  structure: 'Structure', parent_child: 'Parent/child', silence: 'Silence', transcript: 'Transcript', overlap: 'Overlap', scene: 'Scenes' }
+const shortOf = d => (SHORT[d.strategy] || (d.kind === 'text' ? 'Fixed' : 'Whole')) + (d.kind !== 'text' && d.chunks > 1 ? ' · ' + d.chunks + ' parts' : '')
 const PICK_LABELS = { text: 'Text & PDF', image: 'Image', audio: 'Audio', video: 'Video' }
 const stratLabel = (all, kind, id) => all[kind]?.find(s => s.id === id)?.label
 
@@ -183,6 +187,11 @@ function Sidebar({ health }) {
           onChange={e => { upload(e.target.files); e.target.value = '' }} />
       </div>
 
+      <div className="next" title="Strategies are chosen when a file is added. Existing files keep theirs.">
+        <b>Next files use</b>
+        <span>{['text', 'image', 'audio', 'video'].map(k => `${PICK_LABELS[k]}: ${stratLabel(all, k, chosen(k)) || '…'}`).join(' · ')}</span>
+      </div>
+
       <details className="fold">
         <summary>Chunking strategy</summary>
         {Object.keys(PICK_LABELS).map(k => (
@@ -196,7 +205,7 @@ function Sidebar({ health }) {
               <input className="cap" value={caption} onChange={e => setCaption(e.target.value)} placeholder="Caption, e.g. Red running shoe, size 9" />}
           </label>
         ))}
-        <p className="hint">Applies to files you add next. To compare strategies, add the same file again with another one.</p>
+        <p className="hint"><b>Changing a strategy only affects files you add afterwards.</b> Files already in the list keep how they were chunked (shown under each file). To re-chunk a file, remove it and add it again.</p>
       </details>
 
       <details className="fold">
@@ -227,7 +236,7 @@ function Sidebar({ health }) {
           <ul className="docs">{audios.map(d => (
             <li key={d.id} className="aud">
               <div className="aud-top">
-                <span className="fname" title={d.name}>{d.name}<small>{tag(d) || 'Whole file'}</small></span>
+                <span className="fname" title={d.name}>{d.name}<small>Chunking: {tag(d) || 'Whole file'}{d.chunks > 1 ? ` · ${d.chunks} parts` : ''}</small></span>
                 <button className="icon-btn" onClick={() => del(d.id)} title="Remove">{Icon.trash}</button>
               </div>
               <audio controls preload="none" src={d.url} />
@@ -239,7 +248,7 @@ function Sidebar({ health }) {
           <ul className="docs">{texts.map(d => (
             <li key={d.id}>
               <a className="fname" href={d.url || undefined} target="_blank" rel="noreferrer" title={d.name}>{d.name}
-                <small>{d.chunks} chunk{d.chunks === 1 ? '' : 's'} · {tag(d) || 'Fixed-size'}</small></a>
+                <small>Chunking: {tag(d) || 'Fixed-size'} · {d.chunks} chunk{d.chunks === 1 ? '' : 's'}</small></a>
               <button className="icon-btn" onClick={() => del(d.id)} title="Remove">{Icon.trash}</button>
             </li>))}
           </ul>
@@ -316,7 +325,7 @@ function MediaGrid({ items }) {
                 <span title={m.doc}>{m.doc}</span>
                 <b>{Math.round(m.score * 100)}%</b>
               </figcaption>
-              {part && <div className="mi-sub">{clock(m.start)} – {clock(m.end)}</div>}
+              <div className="mi-sub">Chunking: {SHORT[m.strategy] || (m.kind === 'text' ? 'Fixed' : 'Whole')}{part ? ` · plays ${clock(m.start)}–${clock(m.end)}` : ''}</div>
               {m.caption && <div className="mi-sub clip2" title={m.caption}>{m.caption}</div>}
             </figure>
           )
