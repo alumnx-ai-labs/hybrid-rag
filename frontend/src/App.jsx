@@ -443,7 +443,7 @@ function Panel({ title, subtitle, badge, accent, endpoint, ask }) {
 // Every card was run against a knowledge base built only from learner_pack/ (results noted in "What to observe").
 const TAGS = { win: 'Hybrid wins', rank: 'Hybrid ranks higher', tie: 'Both answer', fail: 'Both struggle', ok: 'Works, with a caveat', oos: 'Out of scope', chunk: 'Chunking', media: 'Media', file: 'Query by file' }
 const SAMPLES = [
-  { group: 'Exact identifiers: Hybrid wins', blurb: 'Part numbers, incident IDs and error codes carry little semantic content, so their embeddings are weak. BM25 matches the exact token. In our run Traditional failed all three; Hybrid answered all three.', items: [
+  { group: 'Exact identifiers', blurb: 'Part numbers, incident IDs and error codes carry little semantic content, so their embeddings are weak. BM25 matches the exact token.', items: [
     { tag: 'win', q: 'What is the unit price of part BLT-4061-D?', a: 'USD 2.57 (Bolt size L, Orsini Works)', needs: '1_documents/2_parts_catalog.pdf',
       see: 'Traditional answers that the context does not include BLT-4061-D: the chunk with that row was not in its top 5. In Hybrid the same chunk is vector rank 17 but BM25 rank 1, so RRF puts it first. Hover the Source chip to see both ranks.' },
     { tag: 'win', q: 'What was the root cause of incident INC-2026-0101?', a: 'A bad deploy that was rolled back (billing-api, SEV1)', needs: '1_documents/3_incident_log.pdf',
@@ -451,11 +451,11 @@ const SAMPLES = [
     { tag: 'win', q: 'Which incident had error ERR-6771, and how was it resolved?', a: 'INC-2026-0140, resolved by tuning the retry policy', needs: '1_documents/3_incident_log.pdf',
       see: 'A reverse lookup by error code. Traditional reports that no incident has ERR-6771. Hybrid finds it through BM25 and the LLM answers with the incident, service and fix.' },
   ] },
-  { group: 'Same answer, different ranking', blurb: 'Both panels answer correctly, but the evidence sits at different ranks. With a smaller top-k, the lower rank would be lost.', items: [
+  { group: 'Ranking', blurb: 'Compare the rank of the cited source in each panel. With a smaller top-k, a lower-ranked chunk would be lost.', items: [
     { tag: 'rank', q: 'Who supplies part BLT-4166-D, and what is its lead time?', a: 'Brightline Parts, 3 days', needs: '1_documents/2_parts_catalog.pdf',
       see: 'Traditional cites Source 4; Hybrid cites Source 1 (tag "Vector + BM25"). Open the sources: the near-identical part BLT-4166-B (Orsini Works) also appears, which is exactly what confuses embeddings.' },
   ] },
-  { group: 'Both answer', blurb: 'Plain-language and name questions. Dense retrieval handles paraphrases, so Hybrid matches Traditional here; it is not always better.', items: [
+  { group: 'Paraphrases and names', blurb: 'The question wording differs from the document, or asks for a person by name.', items: [
     { tag: 'tie', q: 'Which department is EMP-10855 in, and where is the office?', a: 'Marta Okoye: Legal, Lisbon', needs: '1_documents/1_employee_directory.pdf',
       see: 'Both answer correctly in our run. This is luck for vector search: across 100 ID lookups in our benchmark, vector search had the right chunk in its top 5 only about 44% of the time, Hybrid about 99%. Try other IDs from the PDF.' },
     { tag: 'tie', q: 'What is the extension of Sarah Hartman?', a: '5198 (EMP-10288)', needs: '1_documents/1_employee_directory.pdf',
@@ -469,7 +469,7 @@ const SAMPLES = [
     { tag: 'tie', q: 'Is there money for me to attend a conference?', a: 'Yes: a yearly learning budget of 1200 dollars', needs: '1_documents/4_employee_handbook.pdf',
       see: '"Money" and "attend" are not in the text ("learning budget", "courses, books and conferences"). Both answer. Compare the source lists: Traditional ranks the Orbit Labs handbook first, Hybrid ranks the Helix handbook (the one with the answer) first.' },
   ] },
-  { group: 'Counting over a whole file', blurb: 'Retrieval returns the top 5 chunks. A question that needs every row cannot be answered reliably from 5 chunks.', items: [
+  { group: 'Counting over a whole file', blurb: 'Retrieval returns the top 5 chunks. Check whether the answer can be built from those chunks alone.', items: [
     { tag: 'fail', q: 'How many SEV1 incidents were there in total?', a: 'Needs a count over the whole log', needs: '1_documents/3_incident_log.pdf',
       see: 'In our run Traditional said 9 and Hybrid said 15: each counted only the rows in its own 5 chunks, and both said the total is probably incomplete. The fix is not better chunking but a different tool (a database count).' },
     { tag: 'fail', q: 'Which supplier has the most parts?', a: 'Needs a count over the whole catalog', needs: '1_documents/2_parts_catalog.pdf',
@@ -477,7 +477,7 @@ const SAMPLES = [
     { tag: 'ok', q: 'Who was the top scorer of the Continental Cup?', a: 'Tomas Kasprzak (Ostrava Isles), 5 goals', needs: '1_documents/continental_cup_stats.pdf',
       see: 'Looks like counting but works: the player table is small (6 chunks) and the top chunks include the scorer rows, so both panels answer correctly. Whether "counting" works depends on whether all relevant rows fit in the top-k.' },
   ] },
-  { group: 'Out of scope', blurb: 'RAG answers from your files only. The similarity threshold and the prompt stop the LLM from answering from its own memory.', items: [
+  { group: 'Out of scope', blurb: 'Questions the files do not cover.', items: [
     { tag: 'oos', q: 'What is the capital of France?', a: 'Not in the files', needs: 'any files',
       see: '"No chunks passed the similarity threshold", and the LLM is never called, even though it knows the answer. That is the intended behaviour of a grounded system.' },
     { tag: 'oos', q: 'quantum physics', a: 'Not in the files', needs: 'any files',
@@ -522,7 +522,6 @@ function Samples({ onRun }) {
               <header>
                 <span className="snum">{n}</span>
                 <span className="sq">{it.q}</span>
-                <span className={'stag ' + it.tag}>{TAGS[it.tag]}</span>
                 {!it.noRun && <button className="srun" onClick={() => onRun(it.q)}>Ask this</button>}
               </header>
               <div className="smeta">
